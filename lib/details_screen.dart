@@ -1,8 +1,8 @@
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-
 import 'chat_screen.dart';
 import 'constants.dart';
 import 'models.dart';
@@ -19,12 +19,12 @@ class DetailsScreen extends StatelessWidget {
       showMsg(context, 'Please create an account to rent this property!');
       return;
     }
-    final ok = await confirmDialog(context, 'Rent this property', 'Send a rent request to ${property.ownerName}?');
+    final ok = await confirmDialog(context, 'Rent this property', 'Send a rent request?');
     if (!ok || !context.mounted) return;
     try {
       await startChat(context, otherUid: property.ownerId, otherName: property.ownerName, firstMessage: 'Hello, I am interested in renting "${property.title}".');
     } catch (e) {
-      if (context.mounted) showMsg(context, 'Could not send the request: $e');
+      if (context.mounted) showMsg(context, 'Error: $e');
     }
   }
 
@@ -34,14 +34,9 @@ class DetailsScreen extends StatelessWidget {
     try {
       final supabase = Supabase.instance.client;
       await supabase.from('properties').delete().eq('id', property.id);
-      try {
-        final uri = Uri.parse(property.imageUrl);
-        final path = uri.pathSegments.sublist(uri.pathSegments.indexOf('properties') + 1).join('/');
-        await supabase.storage.from('properties').remove([path]);
-      } catch (_) {}
       if (context.mounted) Navigator.pop(context);
     } catch (e) {
-      if (context.mounted) showMsg(context, 'Could not delete: $e');
+      if (context.mounted) showMsg(context, 'Error: $e');
     }
   }
 
@@ -51,13 +46,11 @@ class DetailsScreen extends StatelessWidget {
     if (lat == null || lng == null) return;
 
     showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-      builder: (ctx) {
-        return SizedBox(
-          height: MediaQuery.of(ctx).size.height * 0.8,
+      context: context, isScrollControlled: true, backgroundColor: Colors.transparent,
+      builder: (ctx) => SizedBox(
+        height: MediaQuery.of(ctx).size.height * 0.8,
+        child: GlassCard(
+          radius: 32, padding: EdgeInsets.zero,
           child: Column(
             children: [
               Padding(
@@ -71,68 +64,56 @@ class DetailsScreen extends StatelessWidget {
                 ),
               ),
               Expanded(
-                child: FlutterMap(
-                  options: MapOptions(initialCenter: LatLng(lat, lng), initialZoom: 15.0),
-                  children: [
-                    TileLayer(urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', userAgentPackageName: 'com.example.immobilier_app'),
-                    MarkerLayer(markers: [Marker(point: LatLng(lat, lng), width: 50, height: 50, child: const Icon(Icons.location_on, color: kRed, size: 50))]),
-                  ],
+                child: ClipRRect(
+                  borderRadius: const BorderRadius.vertical(bottom: Radius.circular(32)),
+                  child: FlutterMap(
+                    options: MapOptions(initialCenter: LatLng(lat, lng), initialZoom: 15.0),
+                    children: [
+                      TileLayer(urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', userAgentPackageName: 'com.example.immobilier_app'),
+                      MarkerLayer(markers: [Marker(point: LatLng(lat, lng), width: 50, height: 50, child: const Icon(Icons.location_on, color: kRed, size: 50))]),
+                    ],
+                  ),
                 ),
               ),
             ],
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 
-  Widget _map(BuildContext context) {
+  Widget _buildMap(BuildContext context) {
     final lat = property.latitude;
     final lng = property.longitude;
+    if (lat == null || lng == null) return const SizedBox.shrink();
     
-    if (lat == null || lng == null) {
-      return Container(
-        height: 80,
-        width: double.infinity,
-        color: Colors.white,
-        alignment: Alignment.center,
-        child: const Text('Map not available for this address', style: TextStyle(color: kGrey)),
-      );
-    }
-
     return GestureDetector(
       onTap: () => _openFullMap(context),
-      child: Stack(
-        children: [
-          SizedBox(
-            height: 190,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: FlutterMap(
+      child: Container(
+        height: 160,
+        decoration: BoxDecoration(borderRadius: BorderRadius.circular(20), border: Border.all(color: kGlassBorder)),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(20),
+          child: Stack(
+            children: [
+              FlutterMap(
                 options: MapOptions(initialCenter: LatLng(lat, lng), initialZoom: 14.0, interactionOptions: const InteractionOptions(flags: InteractiveFlag.none)),
                 children: [
                   TileLayer(urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', userAgentPackageName: 'com.example.immobilier_app'),
                   MarkerLayer(markers: [Marker(point: LatLng(lat, lng), width: 40, height: 40, child: const Icon(Icons.location_on, color: kTeal, size: 40))]),
                 ],
               ),
-            ),
-          ),
-          Positioned(
-            bottom: 10,
-            right: 10,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              color: Colors.white.withAlpha(220),
-              child: const Row(
-                children: [
-                  Icon(Icons.zoom_out_map, size: 14, color: kNavy),
-                  SizedBox(width: 4),
-                  Text('Tap to expand', style: TextStyle(fontSize: 12, color: kNavy)),
-                ],
+              Positioned(
+                bottom: 8, right: 8,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  color: Colors.white.withValues(alpha: 0.8),
+                  child: const Text('Tap to expand', style: TextStyle(fontSize: 10, color: kNavy)),
+                ),
               ),
-            ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -140,88 +121,87 @@ class DetailsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = property;
+    final allImages = p.images.isNotEmpty ? p.images : [p.imageUrl];
+
     return Scaffold(
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
-          child: Column(
-            children: [
-              const PageHeader(title: 'Property Details'),
-              const SizedBox(height: 20),
-              Expanded(
-                child: SingleChildScrollView(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SizedBox(height: 260, width: double.infinity, child: NetImg(p.imageUrl)),
-                      const SizedBox(height: 14),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                            color: kTealLight,
-                            child: Text(p.category, style: const TextStyle(color: kTeal, fontSize: 12, fontWeight: FontWeight.w600)),
-                          ),
-                          Flexible(child: Text('by ${p.ownerName}', overflow: TextOverflow.ellipsis, style: const TextStyle(color: kGrey, fontSize: 13))),
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-                      Text(p.title, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: kNavy)),
-                      const SizedBox(height: 10),
-                      Row(children: [
-                        const Icon(Icons.location_on_outlined, color: kTeal, size: 18),
-                        const SizedBox(width: 6),
-                        Expanded(child: Text(p.location, style: const TextStyle(color: kGrey, fontSize: 14))),
-                      ]),
-                      const SizedBox(height: 24),
-                      const Text('Specification', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: kNavy)),
-                      const SizedBox(height: 14),
-                      Row(children: [
-                        SpecBox(icon: Icons.square_foot, label: '${p.sqft} Sqft'),
-                        const SizedBox(width: 10),
-                        SpecBox(icon: Icons.bed_outlined, label: '${p.bedrooms} Bedroom'),
-                        const SizedBox(width: 10),
-                        SpecBox(icon: Icons.apartment_outlined, label: p.category),
-                      ]),
-                      const SizedBox(height: 24),
-                      const Text('Description', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: kNavy)),
-                      const SizedBox(height: 10),
-                      Text(p.description, style: const TextStyle(color: kGrey, height: 1.5)),
-                      const SizedBox(height: 24),
-                      const Text('Location', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: kNavy)),
-                      const SizedBox(height: 14),
-                      _map(context),
-                      const SizedBox(height: 8),
-                    ],
-                  ),
+        top: false,
+        child: Stack(
+          children: [
+            // Swipe Images
+            SizedBox(
+              height: MediaQuery.of(context).size.height * 0.45,
+              width: double.infinity,
+              child: PageView.builder(
+                itemCount: allImages.length,
+                itemBuilder: (_, i) => NetImg(allImages[i]),
+              ),
+            ),
+            Positioned(
+              top: MediaQuery.of(context).padding.top + 10,
+              left: 20,
+              child: GestureDetector(
+                onTap: () => Navigator.pop(context),
+                child: Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.3), shape: BoxShape.circle),
+                  child: const Icon(Icons.arrow_back, color: Colors.white),
                 ),
               ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+            ),
+            DraggableScrollableSheet(
+              initialChildSize: 0.6, minChildSize: 0.6, maxChildSize: 0.95,
+              builder: (context, scrollController) {
+                return GlassCard(
+                  radius: 32, padding: EdgeInsets.zero,
+                  child: ListView(
+                    controller: scrollController,
+                    padding: const EdgeInsets.all(24),
                     children: [
-                      const Text('Price', style: TextStyle(color: kGrey, fontSize: 14)),
-                      const SizedBox(height: 4),
-                      RichText(
-                        text: TextSpan(children: [
-                          TextSpan(text: '${money(p.price)} TND', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: kNavy)),
-                          const TextSpan(text: '/Month', style: TextStyle(fontSize: 14, color: kNavy)),
-                        ]),
-                      ),
+                      Text(p.title, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: kNavy)),
+                      const SizedBox(height: 8),
+                      Text('${money(p.price)} TND', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: kTeal)),
+                      const SizedBox(height: 8),
+                      Row(children: [const Icon(Icons.location_on, color: kGrey, size: 16), const SizedBox(width: 4), Text(p.location, style: const TextStyle(color: kGrey))]),
+                      const SizedBox(height: 24),
+                      Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+                        InfoChip(icon: Icons.bed_outlined, label: '${p.bedrooms} Beds'),
+                        InfoChip(icon: Icons.square_foot, label: '${p.sqft} m²'),
+                        InfoChip(icon: Icons.category_outlined, label: p.category),
+                      ]),
+                      const SizedBox(height: 24),
+                      const Text('Description', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: kNavy)),
+                      const SizedBox(height: 8),
+                      Text(p.description, style: const TextStyle(color: kGrey, height: 1.5)),
+                      const SizedBox(height: 24),
+                      const Text('Location', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: kNavy)),
+                      const SizedBox(height: 8),
+                      _buildMap(context),
+                      const SizedBox(height: 80),
                     ],
                   ),
-                  const Spacer(),
-                  if (_isOwner && Supabase.instance.client.auth.currentUser != null)
-                    TealButton(label: 'Delete', width: 170, color: kRed, onTap: () => _delete(context))
-                  else
-                    TealButton(label: 'Rent Now', width: 170, onTap: () => _rent(context)),
-                ],
+                );
+              },
+            ),
+            Positioned(
+              bottom: 0, left: 0, right: 0,
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
+                color: Colors.white,
+                child: _isOwner 
+                  ? ElevatedButton(
+                      style: ElevatedButton.styleFrom(backgroundColor: kRed, padding: const EdgeInsets.symmetric(vertical: 16), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
+                      onPressed: () => _delete(context),
+                      child: const Text('Delete Property', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+                    )
+                  : ElevatedButton(
+                      style: ElevatedButton.styleFrom(backgroundColor: kTeal, padding: const EdgeInsets.symmetric(vertical: 16), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
+                      onPressed: () => _rent(context),
+                      child: const Text('Message Owner', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+                    ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );

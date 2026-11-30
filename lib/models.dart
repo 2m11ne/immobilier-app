@@ -11,6 +11,7 @@ class Property {
   final String description;
   final String location;
   final String imageUrl;
+  final List<String> images;
   final String category;
   final String ownerId;
   final String ownerName;
@@ -27,6 +28,7 @@ class Property {
     required this.description,
     required this.location,
     required this.imageUrl,
+    this.images = const [],
     required this.category,
     required this.ownerId,
     required this.ownerName,
@@ -39,12 +41,19 @@ class Property {
   });
 
   factory Property.fromMap(Map<String, dynamic> map) {
+    final imgList = (map['images'] as List<dynamic>?)?.map((e) => e.toString()).toList() ?? [];
+    final mainImg = map['image_url']?.toString() ?? '';
+    if (imgList.isEmpty && mainImg.isNotEmpty) {
+      imgList.add(mainImg);
+    }
+    
     return Property(
       id: map['id']?.toString() ?? '',
       title: (map['title'] ?? '') as String,
       description: (map['description'] ?? '') as String,
       location: (map['location'] ?? '') as String,
-      imageUrl: (map['image_url'] ?? '') as String,
+      imageUrl: mainImg,
+      images: imgList,
       category: (map['category'] ?? 'Rent House') as String,
       ownerId: (map['owner_id'] ?? '') as String,
       ownerName: (map['owner_name'] ?? '') as String,
@@ -63,6 +72,7 @@ class Property {
       'description': description,
       'location': location,
       'image_url': imageUrl,
+      'images': images,
       'category': category,
       'owner_id': ownerId,
       'owner_name': ownerName,

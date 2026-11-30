@@ -1,12 +1,10 @@
 import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geocoding/geocoding.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-
 import 'constants.dart';
 import 'widgets.dart';
 
@@ -28,7 +26,7 @@ class _PublishScreenState extends State<PublishScreen> {
   final picker = ImagePicker();
 
   String category = kCategories[0];
-  File? image;
+  final List<File> images = [];
   bool loading = false;
   double? lat;
   double? lng;
@@ -45,9 +43,19 @@ class _PublishScreenState extends State<PublishScreen> {
     super.dispose();
   }
 
-  Future<void> _pickImage() async {
-    final picked = await picker.pickImage(source: ImageSource.gallery, imageQuality: 80, maxWidth: 1600);
-    if (picked != null) setState(() => image = File(picked.path));
+  Future<void> _pickImages() async {
+    if (images.length >= 5) {
+      showMsg(context, 'Maximum 5 images allowed.');
+      return;
+    }
+    final picked = await picker.pickMultiImage(imageQuality: 70);
+    if (picked.isNotEmpty) {
+      setState(() {
+        for (var p in picked) {
+          if (images.length < 5) images.add(File(p.path));
+        }
+      });
+    }
   }
 
   Future<void> _checkAddress(String address) async {
@@ -73,12 +81,12 @@ class _PublishScreenState extends State<PublishScreen> {
 
   Future<void> _publish() async {
     if (!_formKey.currentState!.validate()) return;
-    if (image == null) {
-      showMsg(context, 'Please choose a photo of the property.');
+    if (images.isEmpty) {
+      showMsg(context, 'Please select at least 1 photo.');
       return;
     }
     if (lat == null || lng == null) {
-      showMsg(context, 'Please enter a valid real-world address.');
+      showMsg(context, 'Please verify a valid real-world address.');
       return;
     }
 
@@ -90,11 +98,14 @@ class _PublishScreenState extends State<PublishScreen> {
     setState(() => loading = true);
 
     try {
-      final fileName = '${user.id}/${DateTime.now().millisecondsSinceEpoch}.jpg';
       final supabase = Supabase.instance.client;
-      
-      await supabase.storage.from('properties').upload(fileName, image!);
-      final imageUrl = supabase.storage.from('properties').getPublicUrl(fileName);
+      final List<String> imageUrls = [];
+
+      for (int i = 0; i < images.length; i++) {
+        final fileName = '${user.id}/${DateTime.now().millisecondsSinceEpoch}_$i.jpg';
+        await supabase.storage.from('properties').upload(fileName, images[i]);
+        imageUrls.add(supabase.storage.from('properties').getPublicUrl(fileName));
+      }
 
       final profile = await supabase.from('profiles').select('name').eq('id', user.id).maybeSingle();
       final ownerName = profile?['name'] ?? user.email ?? 'User';
@@ -103,7 +114,8 @@ class _PublishScreenState extends State<PublishScreen> {
         'title': titleCtrl.text.trim(),
         'description': descCtrl.text.trim(),
         'location': locationCtrl.text.trim(),
-        'image_url': imageUrl,
+        'image_url': imageUrls.first,
+        'images': imageUrls,
         'category': category,
         'owner_id': user.id,
         'owner_name': ownerName,
@@ -119,7 +131,6 @@ class _PublishScreenState extends State<PublishScreen> {
         content: Text('Property published!'),
         backgroundColor: kNavy,
         behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(),
       ));
     } catch (e) {
       if (mounted) showMsg(context, 'Could not publish: $e');
@@ -128,14 +139,14 @@ class _PublishScreenState extends State<PublishScreen> {
     }
   }
 
-  String? _required(String? v) => (v == null || v.trim().isEmpty) ? 'This field is required' : null;
+  String? _required(String? v) => (v == null || v.trim().isEmpty) ? 'Required' : null;
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       body: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+          padding: const EdgeInsets.all(20),
           child: Column(
             children: [
               const PageHeader(title: 'Publish Property'),
@@ -148,28 +159,60 @@ class _PublishScreenState extends State<PublishScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         GestureDetector(
-                          onTap: _pickImage,
+                          onTap: _pickImages,
                           child: Container(
-                            height: 190,
+                            height: 100,
                             width: double.infinity,
-                            color: Colors.white,
-                            child: image == null
-                                ? Column(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: const [
-                                      Icon(Icons.add_photo_alternate_outlined, size: 40, color: kTeal),
-                                      SizedBox(height: 8),
-                                      Text('Tap to choose a photo', style: TextStyle(color: kGrey)),
-                                    ],
-                                  )
-                                : Image.file(image!, fit: BoxFit.cover),
+                            decoration: BoxDecoration(
+                              color: kGlassWhite,
+                              borderRadius: BorderRadius.circular(24),
+                              border: Border.all(color: kTeal, width: 1.5),
+                            ),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                const Icon(Icons.add_photo_alternate_outlined, size: 36, color: kTeal),
+                                const SizedBox(height: 4),
+                                Text('Upload Photos (${images.length}/5)', style: const TextStyle(color: kNavy, fontWeight: FontWeight.w600)),
+                              ],
+                            ),
                           ),
                         ),
-                        const SizedBox(height: 18),
-                        AppTextField(controller: titleCtrl, hint: 'Title', icon: Icons.title, validator: _required),
+                        if (images.isNotEmpty)
+                          SizedBox(
+                            height: 80,
+                            child: ListView.builder(
+                              scrollDirection: Axis.horizontal,
+                              itemCount: images.length,
+                              itemBuilder: (_, i) => Stack(
+                                children: [
+                                  Container(
+                                    margin: const EdgeInsets.only(right: 8, top: 8),
+                                    width: 70, height: 70,
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(12),
+                                      image: DecorationImage(image: FileImage(images[i]), fit: BoxFit.cover),
+                                    ),
+                                  ),
+                                  Positioned(
+                                    top: 4, right: 4,
+                                    child: GestureDetector(
+                                      onTap: () => setState(() => images.removeAt(i)),
+                                      child: Container(
+                                        padding: const EdgeInsets.all(2),
+                                        decoration: const BoxDecoration(color: kRed, shape: BoxShape.circle),
+                                        child: const Icon(Icons.close, color: Colors.white, size: 14),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        const SizedBox(height: 20),
+                        
+                        AppTextField(controller: titleCtrl, hint: 'Property Title', icon: Icons.title, validator: _required),
                         const SizedBox(height: 14),
-                        const Text('Category', style: TextStyle(fontWeight: FontWeight.w700, color: kNavy)),
-                        const SizedBox(height: 8),
                         Row(
                           children: List.generate(kCategories.length, (i) {
                             final selected = category == kCategories[i];
@@ -180,48 +223,41 @@ class _PublishScreenState extends State<PublishScreen> {
                                   height: 46,
                                   margin: EdgeInsets.only(right: i == kCategories.length - 1 ? 0 : 8),
                                   alignment: Alignment.center,
-                                  color: selected ? kTeal : Colors.white,
-                                  child: Text(kCategories[i], style: TextStyle(fontWeight: FontWeight.w600, color: selected ? Colors.white : kNavy)),
+                                  decoration: BoxDecoration(
+                                    color: selected ? kTeal : kGlassWhite,
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Text(kCategories[i], style: TextStyle(fontWeight: FontWeight.w600, color: selected ? Colors.white : kNavy, fontSize: 13)),
                                 ),
                               ),
                             );
                           }),
                         ),
                         const SizedBox(height: 14),
-                        AppTextField(
-                          controller: priceCtrl,
-                          hint: 'Price per month (TND)',
-                          icon: Icons.attach_money,
-                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                          validator: (v) {
-                            final n = double.tryParse((v ?? '').trim());
-                            return (n == null || n <= 0) ? 'Enter a valid price' : null;
-                          },
-                        ),
+                        AppTextField(controller: priceCtrl, hint: 'Price (TND)', icon: Icons.attach_money, keyboardType: const TextInputType.numberWithOptions(decimal: true), validator: (v) => double.tryParse(v ?? '') == null ? 'Invalid' : null),
                         const SizedBox(height: 14),
                         Row(children: [
-                          Expanded(child: AppTextField(controller: bedsCtrl, hint: 'Bedrooms', icon: Icons.bed_outlined, keyboardType: TextInputType.number)),
+                          Expanded(child: AppTextField(controller: bedsCtrl, hint: 'Beds', icon: Icons.bed_outlined, keyboardType: TextInputType.number)),
                           const SizedBox(width: 10),
-                          Expanded(child: AppTextField(controller: sqftCtrl, hint: 'Sqft', icon: Icons.square_foot, keyboardType: TextInputType.number)),
+                          Expanded(child: AppTextField(controller: sqftCtrl, hint: 'm²', icon: Icons.square_foot, keyboardType: TextInputType.number)),
                         ]),
                         const SizedBox(height: 14),
-                        AppTextField(controller: locationCtrl, hint: 'Location (e.g. 123 Park Ave, New York)', icon: Icons.location_on_outlined, validator: _required),
-                        Align(
-                          alignment: Alignment.centerRight,
-                          child: TextButton(
-                            onPressed: () => _checkAddress(locationCtrl.text),
-                            child: const Text('Verify Address on Map', style: TextStyle(color: kTeal)),
-                          ),
+                        AppTextField(controller: locationCtrl, hint: 'Location (e.g. Sfax)', icon: Icons.location_on_outlined, validator: _required),
+                        
+                        // MAP VERIFICATION BUTTON
+                        TextButton(
+                          onPressed: () => _checkAddress(locationCtrl.text),
+                          child: const Text('Verify Map Location', style: TextStyle(color: kTeal)),
                         ),
-                        if (isCheckingAddress)
-                          const Center(child: CircularProgressIndicator(color: kTeal))
-                        else if (lat != null && lng != null)
+                        
+                        // MAP PREVIEW
+                        if (lat != null && lng != null)
                           Container(
                             height: 150,
                             margin: const EdgeInsets.only(bottom: 14),
-                            decoration: BoxDecoration(border: Border.all(color: kTeal), borderRadius: BorderRadius.circular(8)),
+                            decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), border: Border.all(color: kTeal)),
                             child: ClipRRect(
-                              borderRadius: BorderRadius.circular(8),
+                              borderRadius: BorderRadius.circular(16),
                               child: FlutterMap(
                                 options: MapOptions(initialCenter: LatLng(lat!, lng!), initialZoom: 14.0, interactionOptions: const InteractionOptions(flags: InteractiveFlag.none)),
                                 children: [
@@ -234,17 +270,18 @@ class _PublishScreenState extends State<PublishScreen> {
                         else if (locationCtrl.text.isNotEmpty)
                           const Padding(
                             padding: EdgeInsets.only(bottom: 14),
-                            child: Text('Address not found. Please type a real city or street.', style: TextStyle(color: kRed)),
+                            child: Text('Invalid address. Try a real city.', style: TextStyle(color: kRed, fontSize: 12)),
                           ),
+
                         const SizedBox(height: 14),
-                        AppTextField(controller: descCtrl, hint: 'Description', maxLines: 4, validator: _required),
+                        AppTextField(controller: descCtrl, hint: 'Description', maxLines: 3, validator: _required),
                       ],
                     ),
                   ),
                 ),
               ),
-              const SizedBox(height: 12),
-              TealButton(label: 'Publish', width: double.infinity, loading: loading, onTap: _publish),
+              const SizedBox(height: 16),
+              PrimaryButton(label: 'Publish', loading: loading, onTap: _publish),
             ],
           ),
         ),

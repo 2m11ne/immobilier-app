@@ -9,6 +9,8 @@ import 'settings_screen.dart';
 import 'models.dart';
 import 'widgets.dart';
 import 'map_screen.dart';
+import 'publish_screen.dart'; // Import for the Publish screen
+import 'edit_profile_screen.dart'; // Import for the Edit Profile screen
 
 class MainScreen extends StatefulWidget {
   final VoidCallback? onLoginRequested;
@@ -24,80 +26,50 @@ class _MainScreenState extends State<MainScreen> {
   final icons = const [
     Icons.apartment,        
     Icons.favorite_outline, 
+    Icons.add_circle_outline, // Publish button in the middle
     Icons.map_outlined,
     Icons.chat_bubble_outline, 
-    Icons.calculate_outlined,
     Icons.settings_outlined,   
   ];
 
   @override
   Widget build(BuildContext context) {
     final pages = [
-      HomeScreen(onLoginRequested: widget.onLoginRequested), // Tab 0: Public
-      const MyFavoritesScreen(),                             // Tab 1: Login required
-      const MapScreen(),                                     // Tab 2: Public
-      const MessagesScreen(),                                // Tab 3: Login required
-      const CalculatorScreen(),                              // Tab 4: Public
-      const SettingsScreen(),                                // Tab 5: Login required
+      HomeScreen(
+        onLoginRequested: widget.onLoginRequested,
+        onProfileTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const EditProfileScreen())),
+      ),
+      const MyFavoritesScreen(),
+      const SizedBox(), // Placeholder for Publish
+      const MapScreen(),
+      const MessagesScreen(),
+      const SettingsScreen(),
     ];
 
     return Scaffold(
+      extendBody: true,
       body: IndexedStack(index: index, children: pages),
-      bottomNavigationBar: SafeArea(
-        child: Container(
-          margin: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-          padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(color: Colors.white, boxShadow: [
-            BoxShadow(
-                color: Colors.black.withAlpha(13),
-                blurRadius: 12,
-                offset: const Offset(0, 4))
-          ]),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: List.generate(icons.length, (i) {
-              final sel = i == index;
-              // Visitors cannot access Favorites (1), Messages (3) or Settings (5)
-              final isLocked = (i == 1 || i == 3 || i == 5);
-              final showLock = widget.onLoginRequested != null && isLocked;
+      bottomNavigationBar: DarekGlassNavBar(
+        currentIndex: index,
+        icons: icons,
+        onTap: (i) {
+          // Handle Publish (Middle button)
+          if (i == 2) {
+            if (widget.onLoginRequested != null) {
+              showMsg(context, 'Please create an account to publish!');
+            } else {
+              Navigator.push(context, MaterialPageRoute(builder: (_) => const PublishScreen()));
+            }
+            return;
+          }
 
-              return GestureDetector(
-                onTap: () {
-                  if (showLock) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                          content: Text('Please create an account to access this feature!'),
-                          backgroundColor: kNavy),
-                    );
-                  } else {
-                    setState(() => index = i);
-                  }
-                },
-                child: Container(
-                  width: 40,
-                  height: 44,
-                  color: sel ? kTeal : Colors.transparent,
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      Icon(icons[i], color: sel ? Colors.white : kGrey, size: 22),
-                      if (showLock)
-                        Positioned(
-                          bottom: 2,
-                          right: 2,
-                          child: Icon(
-                            Icons.lock,
-                            size: 12,
-                            color: sel ? Colors.white70 : kGrey,
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              );
-            }),
-          ),
-        ),
+          final isLocked = (i == 1 || i == 4 || i == 5);
+          if (widget.onLoginRequested != null && isLocked) {
+            showMsg(context, 'Please create an account to access this feature!');
+          } else {
+            setState(() => index = i);
+          }
+        },
       ),
     );
   }
@@ -130,44 +102,49 @@ class _MyFavoritesScreenState extends State<MyFavoritesScreen> {
                       title: 'Login required',
                       subtitle: 'Please log in to see your favorite properties.',
                     )
-                  : FutureBuilder<List<dynamic>>(
-                      future: Supabase.instance.client
-                          .from('favorites')
-                          .select('properties(*)')
-                          .eq('user_id', user.id)
-                          .order('created_at', ascending: false),
-                      builder: (context, snapshot) {
-                        if (snapshot.hasError) {
-                          return const EmptyState(
-                            icon: Icons.error_outline,
-                            title: 'Something went wrong',
-                            subtitle: 'Could not load favorites.',
-                          );
-                        }
-                        if (snapshot.connectionState == ConnectionState.waiting) {
-                          return const LoadingView();
-                        }
-                        
-                        final favs = snapshot.data ?? [];
-                        if (favs.isEmpty) {
-                          return const EmptyState(
-                            icon: Icons.favorite_border,
-                            title: 'No favorites yet',
-                            subtitle: 'Tap the heart on a property to save it here.',
-                          );
-                        }
-                        
-                        final properties = favs
-                            .map((f) => Property.fromMap(f['properties']))
-                            .toList();
-
-                        return ListView.builder(
-                          itemCount: properties.length,
-                          itemBuilder: (_, i) => PropertyCard(
-                            property: properties[i], 
-                          ),
-                        );
+                  : RefreshIndicator(
+                      color: kTeal,
+                      onRefresh: () async {
+                        await Future.delayed(const Duration(seconds: 1));
+                        setState(() {}); // FIXED: This triggers the FutureBuilder to reload
                       },
+                      child: FutureBuilder<List<dynamic>>(
+                        future: Supabase.instance.client
+                            .from('favorites')
+                            .select('properties(*)')
+                            .eq('user_id', user.id)
+                            .order('created_at', ascending: false),
+                        builder: (context, snapshot) {
+                          if (snapshot.hasError) {
+                            return const EmptyState(
+                              icon: Icons.error_outline,
+                              title: 'Something went wrong',
+                              subtitle: 'Could not load favorites.',
+                            );
+                          }
+                          if (snapshot.connectionState == ConnectionState.waiting) {
+                            return const LoadingView();
+                          }
+                          
+                          final favs = snapshot.data ?? [];
+                          if (favs.isEmpty) {
+                            return const EmptyState(
+                              icon: Icons.favorite_border,
+                              title: 'No favorites yet',
+                              subtitle: 'Tap the heart on a property to save it here.',
+                            );
+                          }
+                          
+                          final properties = favs
+                              .map((f) => Property.fromMap(f['properties']))
+                              .toList();
+
+                          return ListView.builder(
+                            itemCount: properties.length,
+                            itemBuilder: (_, i) => PropertyCard(property: properties[i]),
+                          );
+                        },
+                      ),
                     ),
               ),
             ],
